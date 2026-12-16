@@ -313,7 +313,7 @@ before your fix is the most valuable thing you can include.
 
 ## Credits
 
-Created by **Kenan** — [github.com/KenanSab](https://github.com/KenanSab)
+Created by **Kenan** — [github.com/KenanSab](https://github.com/KenanSab) · <a href="https://www.linkedin.com/in/kenan-sabuncuo%C4%9Flu-93713b219/"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@v2.17.0/icons/linkedin/linkedin-original.svg" width="18" height="18" alt="Kenan on LinkedIn"></a>
 
 Icons by [Lucide](https://lucide.dev) (ISC License).
 
