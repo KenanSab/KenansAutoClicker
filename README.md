@@ -15,7 +15,18 @@ Set it up once. Save it as a preset. Share it with everyone else.
 
 [**Download**](#download) · [**Presets**](#presets) · [**Features**](#features) · [**Design notes**](DESIGN.md) · [**Contributing**](CONTRIBUTING.md)
 
+[![Download for Windows](https://img.shields.io/badge/Download%20for-Windows-0078D4?style=for-the-badge)](https://github.com/KenanSab/KenansAutoClicker/releases/latest/download/KenansAutoClicker.exe)
+[![Download for macOS](https://img.shields.io/badge/Download%20for-macOS-333333?style=for-the-badge)](https://github.com/KenanSab/KenansAutoClicker/releases/latest/download/KenansAutoClicker-macOS.zip)
+
 </div>
+
+## Quick start
+
+1. Open the `.exe` on Windows, or unzip the download and open the `.app` on macOS.
+2. Choose a click interval and mouse button, then move your cursor where you want to click.
+3. Press **F6** to start or stop. Press **F9** for an emergency stop.
+
+See [Download](#download) for first-launch prompts and macOS Accessibility setup.
 
 <img src="docs/demo.gif" width="620" alt="A tour of the app: click, hold and dwell modes, the advanced options, auto scroll, a recorded macro, and previewing a preset">
 
