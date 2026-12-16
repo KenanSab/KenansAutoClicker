@@ -21,27 +21,25 @@ That's a lot of trust for nothing in return. This one is readable and tested.
 
 ---
 
-## Decision 1: show almost nothing by default
+## Decision 1: keep the common controls in view
 
 The first version put every control on screen at once. Interval, button, click
 type, targeting, coordinates, jitter, hold time, burst mode. It was complete and
 it was unusable. Opening it felt like being handed a cockpit.
 
-The rewrite starts from a narrower question: what do you actually need to start
-clicking? An interval, and which mouse button. That's the whole default view,
-four controls including the key presser.
+Home gives each tool its own card. You can set the click interval and mouse
+button, choose a key, adjust scrolling, or record a macro without leaving the
+page. The cards sit in two columns when space allows and stack in a narrow
+window. Resizing moves the same controls so you keep your input.
 
-Everything else sits behind a **More options** section: click type, targeting
-and coordinates, all the humanization, limits, countdowns, profiles, statistics,
-and the secondary hotkeys.
+Each card keeps its detailed settings under **More options**. Expanding the
+clicker's targeting options leaves the keyboard and macro controls in place
+in the other column. The app remembers which sections you opened.
 
-There's a real cost to this. Advanced features are one click less discoverable,
-and a power user has to open a section to reach them, which is why the app
-remembers whether you left it open. I paid that cost because the alternative is
-worse: everyone pays attention tax for features most people never touch.
-
-It took three attempts to get right. Each time, the feedback was that the
-interface was cluttered, and each time that was correct.
+Start, Stop, and Cancel share one spot at the bottom of every page. That way
+you can stop a run even while scrolling through a long list of presets. The
+bar also shows your current hotkeys. You can change these in **Settings**,
+where you'll also find countdowns, run limits, and profiles.
 
 ---
 
@@ -84,7 +82,7 @@ always-on-top, and rewrite the statistics, then asserts all of it was stripped.
 
 ## Decision 3: icons are drawn, not bundled
 
-The interface needs about six icons. The obvious choices were an icon font or
+Several controls use icons alongside text. The obvious choices were an icon font or
 PNGs bundled at a few resolutions.
 
 Instead [`icons.py`](kenansautoclicker/icons.py) has a small SVG path renderer
@@ -95,7 +93,7 @@ Tk canvas.
 That's less work than it sounds (about 150 lines) and it buys three things. The
 icons stay sharp at any size and any DPI, they pick up the theme color for free,
 and the dependency list stays at exactly one package. Adding an image library to
-display six glyphs would have roughly doubled the install size.
+display a few glyphs would have roughly doubled the install size.
 
 An earlier version drew the icons by hand out of lines and circles. They came
 out approximately right and subtly wrong. Using real path data from a proper
@@ -208,6 +206,8 @@ kenansautoclicker/
 ├── presets.py       preset model, validation, community fetching
 ├── ui_base.py       cards, rows, scrolling, theming
 ├── ui_home.py       Home page
+├── ui_macro.py      macro recording and playback controls
+├── recorder.py      input capture, replay, and macro files
 ├── ui_presets.py    Presets page
 ├── ui_settings.py   Settings page
 ├── widgets.py       switches, segmented pickers, disclosures, icon buttons

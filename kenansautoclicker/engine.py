@@ -22,7 +22,8 @@ class Engine:
     @staticmethod
     def _num(var, default=0.0):
         try:
-            return float(var.get())
+            number = float(var.get())
+            return number if math.isfinite(number) else default
         except (ValueError, tk.TclError):
             return default
 

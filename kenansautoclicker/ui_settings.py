@@ -2,6 +2,7 @@
 
 import tkinter as tk
 
+from . import __version__
 from .keys import key_to_label
 from .theme import UI_FONT
 
@@ -16,7 +17,7 @@ class SettingsPage:
         body = self._make_scrollable(page)
 
         # Basic: the one hotkey everybody needs. The rest is opt-in.
-        h = self._card(body, "Hotkey")
+        h = self._card(body, "Hotkeys", icon="keyboard", tint="violet")
         self.hk_master = self._hotkey_row(h, "Start / stop", "master")
 
         self._sep(h)
@@ -27,8 +28,8 @@ class SettingsPage:
         self.hk_mouse = self._hotkey_row(adv_h, "Mouse only", "mouse_hk")
         self.hk_key = self._hotkey_row(adv_h, "Key only", "key_hk")
 
-        b = self._card(body, "Behavior")
-        ctrl = self._row(b, "Activation", "hold = runs only while the key is held")
+        b = self._card(body, "Behavior", icon="bolt")
+        ctrl = self._row(b, "Activation", "Hold runs only while you press the hotkey.")
         self._seg(ctrl, self.vars["activation"], ["Toggle", "Hold"],
                   command=self._sync_flags).pack(side="right")
 
@@ -36,6 +37,7 @@ class SettingsPage:
         adv_b = self._disclosure(b, "More options", self.vars["adv_behav_open"])
 
         ctrl = self._row(adv_b, "Stop after")
+        self.stop_mode_row = ctrl.row
         self._seg(ctrl, self.vars["stop_mode"], ["Never", "Count", "Time"],
                   command=self._refresh_limit_ui).pack(side="right")
         ctrl = self._row(adv_b, "Value")
@@ -53,7 +55,7 @@ class SettingsPage:
         ctrl = self._row(adv_b, "Always on top")
         self._toggle(ctrl, self.vars["always_top"], self._apply_always_top).pack(side="right")
 
-        ctrl = self._row(adv_b, "Profiles", "your last setup is remembered automatically")
+        ctrl = self._row(adv_b, "Profiles", "The app remembers your last setup.")
         self._right_stack(ctrl, [
             self._icon_pill(ctrl, "Save", self._save_profile),
             self._icon_pill(ctrl, "Load", self._load_profile)])
@@ -65,11 +67,9 @@ class SettingsPage:
             self.stat_lbl,
             self._icon_pill(ctrl, "Reset", self._reset_stats)])
 
-        ab = self._card(body, "About")
+        ab = self._card(body, "About", icon="info", tint="teal")
         about = tk.Label(ab, justify="left", anchor="w", font=(UI_FONT, 9),
-                         text="Auto clicker + key presser with humanization, macros,\n"
-                              "profiles and global hotkeys.\n\n"
-                              "Python · tkinter · pynput")
+                         text=f"Kenan's AutoClicker v{__version__}  ·  MIT License")
         about.pack(anchor="w"); self._reg(about, "muted")
 
         spacer = tk.Frame(body, height=18); spacer.pack(); self._reg(spacer, "bg")

@@ -8,7 +8,7 @@ work, and software testing.
 Set it up once. Save it as a preset. Share it with everyone else.
 
 [![Build](https://github.com/KenanSab/KenansAutoClicker/actions/workflows/build.yml/badge.svg)](https://github.com/KenanSab/KenansAutoClicker/actions)
-[![Tests](https://img.shields.io/badge/tests-170%20passing-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/tests-180%20passing-brightgreen)](tests/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](https://python.org)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgray)](#download)
@@ -28,7 +28,7 @@ Set it up once. Save it as a preset. Share it with everyone else.
 
 See [Download](#download) for first-launch prompts and macOS Accessibility setup.
 
-<img src="docs/demo.gif" width="620" alt="A tour of the app: click, hold and dwell modes, the advanced options, auto scroll, a recorded macro, and previewing a preset">
+<img src="docs/demo.gif" width="924" alt="A tour of the app: click, hold and dwell modes, the advanced options, auto scroll, a recorded macro, and previewing a preset">
 
 ---
 
@@ -54,13 +54,18 @@ before it changes anything.
 <td width="50%"><img src="docs/home-light.png" alt="Home, light theme"></td>
 </tr>
 <tr>
-<td align="center"><em>Four controls. That's the whole default view.</em></td>
+<td align="center"><em>Click, press keys, scroll, and record macros from Home.</em></td>
 <td align="center"><em>Light theme, one click away.</em></td>
 </tr>
 </table>
 
-The interface stays out of your way. Interval, button, key, and go — everything
-else lives behind **More options** until you ask for it.
+Home arranges the four tools in two columns and stacks them when you narrow
+the window. Turn on the tools you want to run together. Open **More options**
+on any tool to fine-tune it.
+
+Use **Tab** to move between controls, **Space** to toggle a switch, and the
+**arrow keys** to change a selection. The bottom bar shows your current
+start/stop and emergency hotkeys on every page.
 
 <table>
 <tr>
@@ -182,8 +187,9 @@ milliseconds to minutes. Click at the cursor, at a fixed point, or cycle through
 a sequence of points you pick on screen. **Action** switches between *Click*,
 *Hold* (keeps the button down, always released on stop) and *Dwell*.
 
-**Macro recorder.** Record what you actually do, clicks, keys, scrolls and their
-timing, then replay it at any speed, any number of times. Saved as readable JSON
+**Macro recorder.** Click **Record** and wait for the three-second countdown.
+Press **F6** (or your chosen start/stop key) to finish recording. Replay the
+clicks, keys and scrolls at any speed, any number of times. Saved as readable JSON
 you can edit or share. Anything it pressed is released when playback ends, even
 if the recording stopped mid-drag.
 
@@ -245,7 +251,7 @@ pip install pytest
 python -m pytest tests/ -q
 ```
 
-**170 tests** covering preset validation and hostile input, the input engine, key
+**180 tests** covering preset validation and hostile input, the input engine, key
 parsing, persistence, and interface behavior. CI runs them on every push, and
 nothing is built unless they pass.
 

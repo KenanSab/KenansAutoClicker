@@ -1,7 +1,6 @@
 """Recording and playing macros: the controls, the countdown, the safeguards."""
 
 import threading
-import tkinter as tk
 from tkinter import filedialog, messagebox
 
 from .recorder import Player, Recorder, load_macro, save_macro, summarize
@@ -12,8 +11,13 @@ class MacroControls:
 
     # ---- recording ------------------------------------------------------- #
     def _toggle_recording(self):
-        if self.recorder is not None and self.recorder.recording:
-            self._stop_recording()
+        if self.recording_target:
+            return
+        if self.recorder is not None or self.macro_countdown_id is not None:
+            self.stop_all()
+        elif self._busy():
+            self.status_text.set("Stop automation before recording")
+            self.root.after(1800, self._refresh_running_ui)
         else:
             self._begin_countdown(3)
 
@@ -27,22 +31,23 @@ class MacroControls:
             self.root.after_cancel(self.macro_countdown_id)
             self.macro_countdown_id = None
         if n <= 0:
-            self._start_recording()
+            self._start_macro_recording()
             return
-        self.macro_rec_btn.configure(text=f"Starting in {n}")
-        self.status_text.set(f"Recording starts in {n}…")
+        self.macro_rec_btn.set_text("Cancel")
+        self.status_text.set(f"Recording in {n}…")
         self.macro_countdown_id = self.root.after(
             1000, lambda: self._begin_countdown(n - 1))
+        self._refresh_running_ui()
 
-    def _start_recording(self):
+    def _start_macro_recording(self):
         # never record the hotkeys, or stopping would replay as a keystroke
         ignore = {self.master_hotkey, self.panic_hotkey,
                   self.mouse_hotkey, self.key_hotkey}
         self.recorder = Recorder(capture_moves=bool(self.vars["macro_moves"].get()),
                                  ignore_keys=ignore)
         self.recorder.start()
-        self.macro_rec_btn.configure(text="Stop recording")
-        self.status_text.set(f"Recording. Press {self._hotkey_label()} to stop.")
+        self.macro_rec_btn.set_text("Stop recording")
+        self._refresh_running_ui()
         self._refresh_macro_label()
 
     def _stop_recording(self):
@@ -50,12 +55,15 @@ class MacroControls:
             return
         self.macro_events = self.recorder.stop()
         self.recorder = None
-        self.macro_rec_btn.configure(text="Record")
+        self.macro_rec_btn.set_text("Record")
+        self._refresh_running_ui()
         self._refresh_macro_label()
-        self.status_text.set(f"Recorded {summarize(self.macro_events)}")
-        self.root.after(2500, self._refresh_running_ui)
         if self.macro_events:
+            self.status_text.set(f"Recorded {summarize(self.macro_events)}")
             self.vars["macro_enabled"].set(True)
+        else:
+            self.status_text.set("No input recorded")
+        self.root.after(2500, self._refresh_running_ui)
 
     def _hotkey_label(self):
         from .keys import key_to_label
@@ -68,29 +76,23 @@ class MacroControls:
             self.macro_lbl.configure(text=f"recording… {len(self.recorder.events)} events")
             self.root.after(400, self._refresh_macro_label)
         else:
-            self.macro_lbl.configure(text=summarize(self.macro_events))
+            label = summarize(self.macro_events) if self.macro_events else "No recording"
+            self.macro_lbl.configure(text=label)
 
     # ---- playback -------------------------------------------------------- #
-    def _macro_loop(self):
-        """Replay the recording on a worker thread."""
+    def _macro_loop(self, events, repeat, speed):
+        """Replay the snapshot taken on the UI thread."""
         player = Player(self.mouse_ctl, self.kbd_ctl)
-        try:
-            repeat = int(self._num(self.vars["macro_repeat"], 1))
-        except (TypeError, ValueError):
-            repeat = 1
-        speed = self._num(self.vars["macro_speed"], 1.0) or 1.0
 
         def keep_going():
-            return self.macro_active
+            return self.macro_active and self.macro_thread is threading.current_thread()
 
-        def counted():
-            self.run_clicks += 1
-            self.total_clicks += 1
+        def finished():
+            if keep_going():
+                self._finished_from_thread()
 
-        events = list(self.macro_events)
         player.play(events, keep_going, speed=speed, repeat=repeat,
-                    on_finished=self._finished_from_thread)
-        self.macro_active = False
+                    on_finished=finished)
 
     # ---- files ----------------------------------------------------------- #
     def _save_macro(self):

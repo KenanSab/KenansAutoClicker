@@ -268,3 +268,126 @@ def test_collapsed_home_fits_without_scrolling(app):
     if app.root.winfo_height() < int(screen * 0.85) - 2:
         assert overflow <= 2, f"home overflows by {overflow}px at the default size"
     app.root.withdraw()
+
+
+def test_home_reflows_without_resetting_inputs(app):
+    app.root.deiconify()
+    app.show_page("home")
+    app.root.geometry(f"{app.wide_threshold + 64}x720")
+    app.vars["click_val"].set("345")
+    app.root.update()
+    mouse, keyboard, scroll, macro = app.home_cards
+    assert mouse.winfo_rootx() < keyboard.winfo_rootx()
+    assert scroll.winfo_rooty() == macro.winfo_rooty()
+    app.vars["adv_click_open"].set(True)
+    app.root.update()
+    assert scroll.winfo_rooty() > macro.winfo_rooty()
+
+    app.root.geometry("560x600")
+    app.root.update()
+    assert mouse.winfo_rootx() == keyboard.winfo_rootx()
+    assert keyboard.winfo_rooty() > mouse.winfo_rooty()
+    assert app.vars["click_val"].get() == "345"
+    assert app.vars["adv_click_open"].get()
+    assert app.action_btn.winfo_viewable()
+
+
+def test_keyboard_can_navigate_and_select(app):
+    app.root.deiconify()
+    app.root.update()
+    app.presets_btn.focus_force()
+    app.root.update()
+    app.presets_btn.event_generate("<Return>")
+    assert app.active_canvas == app.pages["presets"].canvas
+    app.show_page("home")
+    app.root.update()
+    picker = next(w for w in app._custom if isinstance(w, Segmented)
+                  and w.var is app.vars["mouse_button"])
+    picker.focus_force()
+    app.root.update()
+    picker.event_generate("<Right>")
+    assert app.vars["mouse_button"].get() == "Right"
+    toggle = next(w for w in app._custom if isinstance(w, Toggle)
+                  and w.var is app.vars["key_enabled"])
+    toggle.focus_force()
+    app.root.update()
+    toggle.event_generate("<space>")
+    assert app.vars["key_enabled"].get()
+
+
+@pytest.mark.parametrize("flag", ["macro_active", "scroll_active"])
+def test_stop_button_handles_each_tool_alone(app, flag):
+    setattr(app, flag, True)
+    app._refresh_running_ui()
+    assert app.action_btn.text == "Stop"
+    app.master_toggle()
+    assert not getattr(app, flag)
+    assert not app._busy()
+    assert app.action_btn.text == "Start"
+
+
+def test_stop_cancels_pending_start_and_record(app):
+    app.vars["countdown"].set("5")
+    app.master_toggle()
+    pending = app.countdown_id
+    assert pending and app.action_btn.text == "Cancel"
+    app.master_toggle()
+    assert pending not in app.root.tk.call("after", "info")
+    app._toggle_recording()
+    pending = app.macro_countdown_id
+    assert pending and app.action_btn.text == "Cancel"
+    app.stop_all()
+    assert pending not in app.root.tk.call("after", "info")
+    assert app.macro_rec_btn.text == "Record"
+    assert app.action_btn.text == "Start"
+
+
+def test_macro_countdown_starts_recorder_instead_of_key_capture(app, monkeypatch):
+    from kenansautoclicker.recorder import Recorder
+
+    def start(recorder):
+        recorder.recording = True
+
+    monkeypatch.setattr(Recorder, "start", start)
+    app._begin_countdown(0)
+    assert app.recording_target is None
+    assert app.recorder.recording
+    assert app.action_btn.text == "Stop"
+    app.master_toggle()
+    assert app.recorder is None
+    assert app.macro_rec_btn.text == "Record"
+    app._start_recording("spam")
+    app._toggle_recording()
+    assert app.macro_countdown_id is None
+    assert app.recording_target == "spam"
+
+
+def test_preview_scrolls_all_changes_and_survives_subsequent_search(app):
+    app.root.deiconify()
+    app.show_page("presets")
+    app.root.update()
+    settings = {k: "321" for k in (
+        "click_val", "click_rand", "dwell_secs", "dwell_px", "fixed_x", "fixed_y",
+        "jitter_px", "hold_min", "hold_max", "burst_n", "burst_pause", "key_val_int",
+        "key_rand", "scroll_val", "scroll_amount", "scroll_rand", "countdown")}
+    app._preview_preset({"name": "Long preset", "settings": settings})
+    app.root.update()
+    preview = next(w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel))
+    try:
+        assert preview.canvas.yview()[1] < 1
+        preview.canvas.event_generate("<MouseWheel>", delta=-120)
+        app.root.update()
+        assert preview.canvas.yview()[0] > 0
+        assert app.active_canvas.yview()[0] == 0
+        inner = preview.canvas.winfo_children()[0]
+        table = next(w for w in inner.winfo_children() if w.grid_slaves())
+        assert table.grid_size() == (3, len(settings) + 1)
+    finally:
+        preview.destroy()
+    app.vars["preset_search"].set("no matching item")
+    assert not app.preset_tiles
+    app._clear_search()
+    app.toggle_theme()
+    assert app.preset_tiles
+    app._apply({"preset_search": "", "preset_filter": "Testing"})
+    assert 0 < len(app.preset_tiles) == len(app._visible_presets())
