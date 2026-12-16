@@ -10,6 +10,15 @@ import re
 
 
 LUCIDE = {
+    "mouse": ["M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0z", "M12 6v4"],
+    "keyboard": ["M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+                 "M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6"],
+    "scroll": ["M8 20V4M4 8l4-4 4 4", "M16 4v16m-4-4 4 4 4-4"],
+    "wave": ["M2 10v4M6 6v12M10 3v18M14 8v8M18 5v14M22 10v4"],
+    "bolt": ["M13 2 3 14h8l-1 8 11-13h-9z"],
+    "info": ["circle:12,12,10", "M12 11v5M12 7v.1"],
+    "up": ["M12 20V4m-6 6 6-6 6 6"],
+    "down": ["M12 4v16m-6-6 6 6 6-6"],
     "house": [
         "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8",
         "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 "
@@ -218,23 +227,24 @@ def parse_svg_path(d):
     return lines
 
 
-def draw_icon(canvas, name, size, color, stroke=2.0):
+def draw_icon(canvas, name, size, color, stroke=2.0, x=0, y=0):
     """Render a Lucide icon onto `canvas`, scaled from its 24x24 grid."""
     k = size / 24.0
     w = max(stroke * k, 1.0)
     for shape in LUCIDE.get(name, []):
         if shape.startswith("circle:"):
             cx, cy, r = (float(v) for v in shape[7:].split(","))
-            canvas.create_oval((cx - r) * k, (cy - r) * k, (cx + r) * k, (cy + r) * k,
+            canvas.create_oval(x + (cx - r) * k, y + (cy - r) * k,
+                               x + (cx + r) * k, y + (cy + r) * k,
                                outline=color, width=w)
         elif shape.startswith("line:"):
             x1, y1, x2, y2 = (float(v) for v in shape[5:].split(","))
-            canvas.create_line(x1 * k, y1 * k, x2 * k, y2 * k,
+            canvas.create_line(x + x1 * k, y + y1 * k, x + x2 * k, y + y2 * k,
                                fill=color, width=w, capstyle="round")
         else:
             for poly in parse_svg_path(shape):
                 if len(poly) > 1:
-                    flat = [v * k for pt in poly for v in pt]
+                    flat = [value for px, py in poly for value in (x + px * k, y + py * k)]
                     canvas.create_line(*flat, fill=color, width=w,
                                        capstyle="round", joinstyle="round",
                                        smooth=False)

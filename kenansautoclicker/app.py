@@ -7,7 +7,7 @@ module and are mixed in here, so this file stays about *coordination*.
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import font, ttk
 
 from pynput import keyboard, mouse
 from pynput.keyboard import Controller as KeyboardController, Key, KeyCode
@@ -23,7 +23,7 @@ from .ui_home import HomePage
 from .ui_macro import MacroControls
 from .ui_presets import PresetsPage
 from .ui_settings import SettingsPage
-from .widgets import IconButton
+from .widgets import ActionButton, IconButton, rounded
 
 
 class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
@@ -40,6 +40,7 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         self.recorder = None
         self.macro_events = []
         self.macro_countdown_id = None
+        self.countdown_id = None
         self.click_thread = None
         self.key_thread = None
         self.scroll_thread = None
@@ -61,6 +62,7 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         self._hold_mode = False
         self._separate = False
         self._master_down = self._mouse_hk_down = self._key_hk_down = False
+        self._fitted = False
 
         self.points = []
         self.points_geometry = None   # screen size when they were captured
@@ -68,8 +70,9 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         self.mouse_ctl = MouseController()
         self.kbd_ctl = KeyboardController()
 
-        self._themed = []     # (widget, role)
-        self._custom = []     # widgets exposing refresh_theme
+        self._themed = {}
+        self._custom = set()
+        self.root.bind_all("<Destroy>", self._forget_widget, add="+")
         self.vars = {}
 
         self._build_ui()
@@ -137,9 +140,12 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
     # ---- window shell ---------------------------------------------------- #
     def _build_ui(self):
         self.root.title(APP_NAME)
-        # a starting size only; _fit_window sizes to the real content once the
-        # pages exist, so every card is reachable without scrolling for them
-        self.root.geometry("600x580")
+        # Allow more space for large system fonts while keeping a compact layout.
+        em = font.Font(family=UI_FONT, size=10).measure("0000000000")
+        self.wide_threshold = max(856, 10 * em)
+        self.start_width = min(max(924, self.wide_threshold + 40),
+                               int(self.root.winfo_screenwidth() * 0.94))
+        self.root.geometry(f"{self.start_width}x640")
         self.root.minsize(540, 420)
         self._init_vars()
         self.style = ttk.Style()
@@ -155,26 +161,38 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         except tk.TclError:
             pass
 
-        # ---------- header ----------
-        self.topbar = tk.Frame(self.root, height=64)
-        self.topbar.pack(fill="x"); self.topbar.pack_propagate(False)
+        self.topbar = tk.Frame(self.root)
+        self.topbar.pack(fill="x")
         self._reg(self.topbar, "surface")
+        logo = tk.Canvas(self.topbar, width=36, height=36, highlightthickness=0)
+        logo.pack(side="left", padx=(21, 10), pady=15)
+        self._reg(logo, "surface")
+        rounded(logo, 0, 0, 36, 36, 10, "#5366de")
+        logo.create_polygon(13, 12, 14, 27, 18, 24, 21, 30, 25, 28, 21, 22, 27, 21,
+                            fill="white")
+        for x, y, end_x, end_y in ((8, 8, 10, 10), (15, 5, 15, 8),
+                                    (6, 15, 9, 15), (20, 10, 22, 8)):
+            logo.create_line(x, y, end_x, end_y, fill="white", width=2, capstyle="round")
+        self.title_lbl = tk.Label(self.topbar, text=APP_NAME, font=(UI_FONT, 14, "bold"))
+        self.title_lbl.pack(side="left")
+        self._reg(self.title_lbl, "title")
 
-        brand = tk.Frame(self.topbar); brand.pack(side="left", padx=20)
-        self._reg(brand, "surface")
-        self.title_lbl = tk.Label(brand, text=APP_NAME,
-                                  font=(UI_FONT, 15, "bold"), anchor="w")
-        self.title_lbl.pack(anchor="w"); self._reg(self.title_lbl, "title")
-
-        icons = tk.Frame(self.topbar); icons.pack(side="right", padx=16)
+        icons = tk.Frame(self.topbar)
+        icons.pack(side="right", padx=18)
         self._reg(icons, "surface")
         self.home_btn = IconButton(icons, "home", lambda: self.show_page("home"))
         self.presets_btn = IconButton(icons, "presets", lambda: self.show_page("presets"))
         self.settings_btn = IconButton(icons, "settings", lambda: self.show_page("settings"))
         self.theme_btn = IconButton(icons, "theme", self.toggle_theme)
-        for b in (self.home_btn, self.presets_btn, self.settings_btn, self.theme_btn):
-            b.pack(side="left", padx=4)
-            self._custom.append(b)
+        self.nav_buttons = (self.home_btn, self.presets_btn, self.settings_btn)
+        for button in self.nav_buttons:
+            button.pack(side="left", padx=2)
+        divider = tk.Frame(icons, width=1, height=22)
+        divider.pack(side="left", padx=12)
+        self._reg(divider, "border_fill")
+        self.theme_btn.pack(side="left")
+        self._custom.update((*self.nav_buttons, self.theme_btn))
+        self.topbar.bind("<Configure>", self._size_navigation)
 
         self.divider = tk.Frame(self.root, height=1); self.divider.pack(fill="x")
         self._reg(self.divider, "border_fill")
@@ -190,53 +208,61 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         }
         self._bind_wheel()
         self.show_page("home")
-        self.root.after_idle(self._fit_window)
+        self.root.bind("<Map>", self._on_first_map, add="+")
 
         # ---------- footer ----------
-        self.footdiv = tk.Frame(self.root, height=1); self.footdiv.pack(fill="x", side="bottom")
-        self._reg(self.footdiv, "border_fill")
-
-        self.actionbar = tk.Frame(self.root, height=84)
-        self.actionbar.pack(fill="x", side="bottom"); self.actionbar.pack_propagate(False)
+        self.actionbar = tk.Frame(self.root)
+        self.actionbar.pack(fill="x", side="bottom")
         self._reg(self.actionbar, "surface")
+        self.footdiv = tk.Frame(self.root, height=1)
+        self.footdiv.pack(fill="x", side="bottom")
+        self._reg(self.footdiv, "border_fill")
+        self.action_btn = ActionButton(self.actionbar, "Start", self.master_toggle, primary=True)
+        self.action_btn.pack(side="right", padx=21, pady=16)
+        self._custom.add(self.action_btn)
+        self.panic_lbl = tk.Label(self.actionbar, font=(UI_FONT, 9))
+        self.panic_lbl.pack(side="right", padx=4)
+        self._reg(self.panic_lbl, "muted")
 
-        left = tk.Frame(self.actionbar); left.pack(side="left", padx=20)
+        left = tk.Frame(self.actionbar)
+        left.pack(side="left", padx=(21, 6), fill="x", expand=True)
         self._reg(left, "surface")
-        self.status_lbl = tk.Label(left, textvariable=self.status_text,
-                                   font=(UI_FONT, 11, "bold"), anchor="w")
-        self.status_lbl.pack(anchor="w"); self._reg(self.status_lbl, "title")
-        self.cps_var = tk.StringVar(value="0.0 CPS  ·  0 total")
+        self.status_dot = tk.Canvas(left, width=12, height=12, highlightthickness=0)
+        self.status_dot.grid(row=0, column=0, padx=(0, 6), sticky="w")
+        self._reg(self.status_dot, "surface")
+        self.status_lbl = tk.Label(left, textvariable=self.status_text, anchor="w",
+                                   font=(UI_FONT, 11, "bold"))
+        self.status_lbl.grid(row=0, column=1, sticky="w")
+        self._reg(self.status_lbl, "title")
+        self.cps_var = tk.StringVar()
         self.cps_lbl = tk.Label(left, textvariable=self.cps_var, font=(UI_FONT, 9), anchor="w")
-        self.cps_lbl.pack(anchor="w", pady=(2, 0)); self._reg(self.cps_lbl, "muted")
+        self.cps_lbl.grid(row=1, column=1, sticky="w", pady=(2, 0))
+        self._reg(self.cps_lbl, "muted")
+        left.grid_columnconfigure(1, weight=1)
+        left.bind("<Configure>", lambda e: self.status_lbl.configure(
+            wraplength=max(80, e.width - 24)))
 
-        self.action_btn = tk.Label(self.actionbar, text="Start", font=(UI_FONT, 12, "bold"),
-                                   cursor="hand2", padx=38, pady=12)
-        self.action_btn.pack(side="right", padx=20)
-        self.action_btn.bind("<Button-1>", lambda _e: self.master_toggle())
-        self._reg(self.action_btn, "primary")
+    def _size_navigation(self, event):
+        required = self.title_lbl.winfo_reqwidth() + 194
+        required += sum(b.full_width for b in self.nav_buttons)
+        for button in self.nav_buttons:
+            button.configure(width=button.full_width if event.width >= required else 36)
+
+    def _on_first_map(self, event):
+        if event.widget is self.root and not self._fitted:
+            self._fitted = True
+            self.root.after_idle(self._fit_window)
 
     def _fit_window(self):
-        """Grow the window so the collapsed Home page fits without scrolling.
-
-        Adding the third card pushed Auto Scroll below the fold at the old fixed
-        height, where people simply did not find it. Measuring instead of
-        hard-coding means adding another card cannot silently hide it again.
-        """
-        try:
-            self.root.update_idletasks()
-            canvas = self.pages["home"].canvas
-            box = canvas.bbox("all")
-            if not box:
-                return
-            content = box[3] - box[1]
-            chrome = (self.topbar.winfo_height() + self.actionbar.winfo_height() + 6)
-            wanted = content + chrome
-            # never taller than most of the screen, so small displays still work
+        """Fit the current Home layout once at launch, within the screen."""
+        self.root.update_idletasks()
+        canvas = self.pages["home"].canvas
+        box = canvas.bbox("all")
+        if box and self.root.winfo_ismapped():
+            chrome = self.topbar.winfo_reqheight() + self.actionbar.winfo_reqheight() + 2
             limit = int(self.root.winfo_screenheight() * 0.85)
-            height = max(420, min(wanted, limit))
+            height = max(420, min(box[3] - box[1] + chrome, limit))
             self.root.geometry(f"{self.root.winfo_width()}x{height}")
-        except (tk.TclError, KeyError, AttributeError):
-            pass
 
     # ---- global listener, recording, point picking ----------------------- #
     def _start_global_listener(self):
@@ -251,10 +277,9 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
             self.root.after(0, self.stop_all); return
         if key == self.master_hotkey and not self._master_down:
             self._master_down = True
-            if self.recorder is not None and self.recorder.recording:
-                self.root.after(0, self._stop_recording)
-                return
-            if self._hold_mode:
+            if self.recorder is not None or self.macro_countdown_id is not None:
+                self.root.after(0, self.stop_all)
+            elif self._hold_mode:
                 self.root.after(0, lambda: self.start_all(countdown=False))
             else:
                 self.root.after(0, self.master_toggle)
@@ -285,6 +310,10 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         self.root.after(0, self._refresh_key_labels)
 
     def _start_recording(self, target):
+        if self._busy():
+            self.status_text.set("Stop before changing keys")
+            self.root.after(1800, self._refresh_running_ui)
+            return
         self.recording_target = target
         self.status_text.set("Press any key…")
         if target == "spam":
@@ -349,27 +378,43 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
             self._refresh_point_warning()
 
     # ---- start / stop ----------------------------------------------------- #
+    def _running(self):
+        return self.mouse_active or self.key_active or self.scroll_active or self.macro_active
+
+    def _busy(self):
+        return (self._running() or self.countdown_id is not None
+                or self.macro_countdown_id is not None or self.recorder is not None)
+
     def master_toggle(self):
-        self.stop_all() if (self.mouse_active or self.key_active) else self.start_all()
+        if self._busy():
+            self.stop_all()
+        else:
+            self.start_all()
 
     def start_all(self, countdown=True):
+        if self._busy() or self.recording_target:
+            return
         want = (bool(self.vars["mouse_enabled"].get()),
                 bool(self.vars["key_enabled"].get()),
                 bool(self.vars["scroll_enabled"].get()),
                 bool(self.vars["macro_enabled"].get()) and bool(self.macro_events))
         if not any(want):
-            self.status_text.set("Turn on a feature first")
+            message = ("Record or load a macro first" if self.vars["macro_enabled"].get()
+                       else "Turn on a tool first")
+            self.status_text.set(message)
             self.root.after(1800, self._refresh_running_ui)
             return
         cd = int(self._num(self.vars["countdown"])) if countdown else 0
         self._countdown(cd, *want) if cd > 0 else self._begin(*want)
 
     def _countdown(self, n, want_mouse, want_key, want_scroll=False, want_macro=False):
+        self.countdown_id = None
         if n <= 0:
             self._begin(want_mouse, want_key, want_scroll, want_macro); return
+        self.countdown_id = self.root.after(
+            1000, self._countdown, n - 1, want_mouse, want_key, want_scroll, want_macro)
+        self._refresh_running_ui()
         self.status_text.set(f"Starting in {n}…")
-        self.root.after(1000, lambda: self._countdown(n - 1, want_mouse, want_key,
-                                                      want_scroll, want_macro))
 
     def _begin(self, want_mouse, want_key, want_scroll=False, want_macro=False):
         self.run_clicks = 0
@@ -401,12 +446,18 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
 
         if want_macro and not self.macro_active and self.macro_events:
             self.macro_active = True
-            self.macro_thread = threading.Thread(target=self._macro_loop, daemon=True)
+            repeat = int(self._num(self.vars["macro_repeat"], 1))
+            speed = self._num(self.vars["macro_speed"], 1.0) or 1.0
+            self.macro_thread = threading.Thread(target=self._macro_loop,
+                                                 args=(list(self.macro_events), repeat, speed),
+                                                 daemon=True)
             self.macro_thread.start()
 
         self._refresh_running_ui()
 
     def _toggle_one(self, which):
+        if self.recorder or self.macro_countdown_id is not None or self.countdown_id is not None:
+            return
         if which == "mouse":
             if self.mouse_active:
                 self.mouse_active = False
@@ -420,31 +471,42 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
         self._refresh_running_ui()
 
     def stop_all(self):
+        if self.countdown_id is not None:
+            self.root.after_cancel(self.countdown_id)
+            self.countdown_id = None
+        if self.macro_countdown_id is not None:
+            self.root.after_cancel(self.macro_countdown_id)
+            self.macro_countdown_id = None
+            self.macro_rec_btn.set_text("Record")
         self.mouse_active = False
         self.key_active = False
         self.scroll_active = False
         self.macro_active = False
-        self._refresh_running_ui()
+        if self.recorder is not None:
+            self._stop_recording()
+        else:
+            self._refresh_running_ui()
 
     def _refresh_running_ui(self):
         # pages are built before the footer exists, and building a page can
         # trigger a theme pass, so this may run before there is a button
         if not hasattr(self, "action_btn"):
             return
-        running = (self.mouse_active or self.key_active
-                   or self.scroll_active or self.macro_active)
-        self.action_btn.configure(text="Stop" if running else "Start",
-                                  bg=self.C["danger"] if running else self.C["accent"])
-        self.status_text.set("Running" if running else "Ready")
-        self.cps_lbl.configure(fg=self.C["success"] if running else self.C["muted"])
-        try:
-            self.status_lbl.configure(fg=self.C["success"] if running else self.C["text"])
-        except tk.TclError:
-            pass
+        pending = self.countdown_id is not None or self.macro_countdown_id is not None
+        busy = self._busy()
+        label = "Cancel" if pending else "Stop" if busy else "Start"
+        self.action_btn.set_text(label, key_to_label(self.master_hotkey), danger=busy)
+        self.panic_lbl.configure(text=f"Emergency stop   {key_to_label(self.panic_hotkey)}")
+        if self.recorder is not None:
+            self.status_text.set(f"Recording · {self._hotkey_label()} to stop")
+        elif not pending and not self.recording_target:
+            self.status_text.set("Running" if busy else "Ready")
+        self.status_dot.delete("all")
+        color = "coral" if self.recorder else "success" if busy else "muted"
+        self.status_dot.create_oval(2, 2, 10, 10, fill=self.C[color], outline="")
 
     def _auto_finished(self):
-        if (self.mouse_active or self.key_active
-                or self.scroll_active or self.macro_active):
+        if self._running():
             self.stop_all()
             self.status_text.set("Finished")
             self.root.after(2000, self._refresh_running_ui)
@@ -452,7 +514,7 @@ class AutoClickerApp(UIBase, HomePage, SettingsPage, PresetsPage,
     # ---- counters --------------------------------------------------------- #
     def _tick_cps(self):
         now = time.time(); dt = now - self._cps_last_time
-        cps = (self.run_clicks - self._cps_last_count) / dt if dt > 0 else 0
+        cps = (self.run_clicks - self._cps_last_count) / dt if dt > 0 and self._running() else 0
         self._cps_last_count = self.run_clicks; self._cps_last_time = now
         self.cps_var.set(f"{cps:.1f} CPS  ·  {self.total_clicks:,} total")
         if hasattr(self, "stat_lbl"):

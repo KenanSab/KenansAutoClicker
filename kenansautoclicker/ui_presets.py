@@ -14,7 +14,7 @@ from .presets import (BUILTIN_PRESETS, RISK_NOTE, clean_preset,
                       export_preset, fetch_community, load_local_presets,
                       save_local_preset)
 from .theme import UI_FONT
-from .widgets import StaticIcon, draw_icon
+from .widgets import ActionButton, StaticIcon
 
 
 class PresetsPage:
@@ -22,62 +22,88 @@ class PresetsPage:
 
     # ---- page ----------------------------------------------------------- #
     def _build_presets(self):
-        page = tk.Frame(self.container); self._reg(page, "bg")
+        page = tk.Frame(self.container)
+        self._reg(page, "bg")
         body = self._make_scrollable(page)
+        panel = self._panel(body)
+        panel.pack(fill="x", padx=21, pady=(16, 0))
+        card = tk.Frame(panel)
+        card.pack(fill="x", padx=20, pady=16)
+        self._reg(card, "surface")
 
-        card = self._card(body, "Presets")
-        intro = tk.Label(card, justify="left", anchor="w", font=(UI_FONT, 9),
-                         text="Ready-made setups. Preview shows exactly what "
-                              "changes before anything is applied.")
-        intro.pack(anchor="w", pady=(0, 10)); self._reg(intro, "muted")
+        head = tk.Frame(card)
+        head.pack(fill="x")
+        self._reg(head, "surface")
+        title = tk.Label(head, text="Presets", font=(UI_FONT, 13, "bold"))
+        title.pack(side="left")
+        self._reg(title, "title")
+        self._icon_pill(head, "Import file", self._import_preset).pack(side="right")
+        self._icon_pill(head, "Save current as preset", self._export_current).pack(
+            side="right", padx=8)
 
-        row = tk.Frame(card); row.pack(fill="x"); self._reg(row, "surface")
-        self._field_search(row)
+        filters = tk.Frame(card)
+        filters.pack(fill="x", pady=13)
+        self._reg(filters, "surface")
+        search = self._field_search(filters)
+        categories = self._seg(filters, self.vars["preset_filter"],
+                               ["All", "Accessibility", "Productivity", "Testing", "Mine"])
+        filters.grid_columnconfigure(0, weight=1)
+        search.grid(row=0, column=0, sticky="ew")
 
-        filt = tk.Frame(card); filt.pack(fill="x", pady=(10, 0))
-        self._reg(filt, "surface")
-        self._seg(filt, self.vars["preset_filter"],
-                  ["All", "Accessibility", "Productivity", "Testing", "Mine"],
-                  command=self._render_presets).pack(side="left")
+        def arrange_filters(event):
+            if event.width >= categories.winfo_reqwidth() + 240:
+                categories.grid(row=0, column=1, padx=(12, 0), pady=0)
+            else:
+                categories.grid(row=1, column=0, sticky="w", padx=0, pady=(8, 0))
 
-        sortrow = tk.Frame(card); sortrow.pack(fill="x", pady=(8, 0))
-        self._reg(sortrow, "surface")
-        self._unit_label(sortrow, "Sort community by").pack(side="left", padx=(0, 8))
-        self._seg(sortrow, self.vars["preset_sort"], ["Popular", "Newest"],
-                  command=self._browse_community).pack(side="left")
-
-        act = tk.Frame(card); act.pack(fill="x", pady=(12, 0))
-        self._reg(act, "surface")
-        self._icon_pill(act, "Browse community", self._browse_community).pack(side="left")
-        self._icon_pill(act, "Save current as preset",
-                        self._export_current).pack(side="left", padx=(8, 0))
-        self._icon_pill(act, "Import file", self._import_preset).pack(side="left", padx=(8, 0))
-
-        self.preset_status = tk.Label(card, text="", font=(UI_FONT, 9), anchor="w")
-        self.preset_status.pack(anchor="w", pady=(10, 0)); self._reg(self.preset_status, "muted")
-
-        # the list itself lives in its own frame so it can be re-rendered
-        self.preset_list = tk.Frame(body); self.preset_list.pack(fill="x")
+        filters.bind("<Configure>", arrange_filters)
+        community = tk.Frame(card)
+        community.pack(fill="x")
+        self._reg(community, "surface")
+        self.browse_btn = self._icon_pill(community, "Browse community", self._browse_community)
+        self.browse_btn.pack(side="left")
+        self._seg(community, self.vars["preset_sort"], ["Popular", "Newest"],
+                  command=self._browse_community).pack(side="left", padx=8)
+        self.preset_status = tk.Label(card, font=(UI_FONT, 9), justify="left", wraplength=436)
+        self._reg(self.preset_status, "muted")
+        self.preset_list = tk.Frame(body)
+        self.preset_list.pack(fill="x", padx=21, pady=(0, 20))
         self._reg(self.preset_list, "bg")
-
+        self.preset_list.bind("<Configure>", self._layout_presets)
         self.community_presets = []
         self.local_presets = load_local_presets()
+        self._loading_presets = False
+        self._library_error = False
+        self.preset_tiles = []
+        for field in ("preset_search", "preset_filter"):
+            self.vars[field].trace_add("write", lambda *_: self._render_presets())
         self._render_presets()
-
-        spacer = tk.Frame(body, height=18); spacer.pack(); self._reg(spacer, "bg")
         return page
 
     def _field_search(self, parent):
-        wrap = tk.Frame(parent, highlightthickness=1, bd=0)
-        wrap.pack(fill="x"); self._reg(wrap, "search")
-        ico = StaticIcon(wrap, "search", 16, role="faint")
-        ico.pack(side="left", padx=(10, 6), pady=8)
-        self._custom.append(ico)
-        e = tk.Entry(wrap, textvariable=self.vars["preset_search"], relief="flat",
-                     font=(UI_FONT, 10), highlightthickness=0, bd=0)
-        e.pack(side="left", fill="x", expand=True, padx=(0, 10), pady=8)
-        self._reg(e, "search_entry")
-        self.vars["preset_search"].trace_add("write", lambda *_: self._render_presets())
+        wrap = self._panel(parent, fill="field", radius=8)
+        content = tk.Frame(wrap)
+        content.pack(fill="x", padx=10, pady=7)
+        self._reg(content, "field_bg")
+        ico = StaticIcon(content, "search", 16, role="faint")
+        ico.pack(side="left", padx=(0, 8))
+        self._custom.add(ico)
+        entry = tk.Entry(content, textvariable=self.vars["preset_search"], relief="flat",
+                         font=(UI_FONT, 10), highlightthickness=0, bd=0)
+        entry.pack(side="left", fill="x", expand=True)
+        self._reg(entry, "field")
+        entry.bind("<FocusIn>", wrap.focus_changed)
+        entry.bind("<FocusOut>", wrap.focus_changed)
+        entry.bind("<Escape>", lambda e: self._clear_search())
+        return wrap
+
+    def _clear_search(self):
+        self.vars["preset_filter"].set("All")
+        self.vars["preset_search"].set("")
+
+    def _library_message(self, message):
+        self.preset_status.configure(text=message)
+        self.preset_status.pack(anchor="w", pady=(10, 0))
 
     # ---- list rendering -------------------------------------------------- #
     def _all_presets(self):
@@ -105,74 +131,101 @@ class PresetsPage:
         return shown
 
     def _render_presets(self):
-        for w in self.preset_list.winfo_children():
-            w.destroy()
         shown = self._visible_presets()
-        if not shown:
-            empty = tk.Label(self.preset_list, text="Nothing matches that search.",
-                             font=(UI_FONT, 9))
-            empty.pack(anchor="w", padx=34, pady=14); self._reg(empty, "muted")
-            self.apply_theme()
+        # Avoid recreating all widgets on every keypress and profile restore.
+        if shown and shown == getattr(self, "_shown_presets", None):
             return
-        for p in shown:
-            self._preset_card(p)
+        self._shown_presets = shown
+        for widget in self.preset_list.winfo_children():
+            widget.destroy()
+        self.preset_tiles = [self._preset_card(p) for p in shown]
+        if self.preset_tiles:
+            self._layout_presets()
+        else:
+            self._empty_library()
         self.apply_theme()
 
+    def _layout_presets(self, event=None):
+        if not self.preset_tiles:
+            return
+        width = self.preset_list.winfo_width()
+        columns = 2 if width >= self.wide_threshold - 42 else 1
+        self.preset_list.grid_columnconfigure(0, weight=1, uniform="presets")
+        self.preset_list.grid_columnconfigure(1, weight=columns - 1,
+                                              uniform="presets" if columns == 2 else "")
+        for i, tile in enumerate(self.preset_tiles):
+            row, col = divmod(i, columns)
+            tile.grid(row=row, column=col, sticky="nsew", pady=(14, 0),
+                      padx=(8 if col else 0, 8 if col < columns - 1 else 0))
+
+    def _empty_library(self):
+        term = self.vars["preset_search"].get().strip()
+        mine = self.vars["preset_filter"].get() == "Mine"
+        if not mine and (self._loading_presets or self._library_error):
+            return  # The community status already explains what is happening.
+        if mine and not self.local_presets:
+            message = "Import a preset file to add it to Mine."
+        else:
+            message = f"No presets match “{term[:60]}”." if term else "No presets match this filter."
+        panel = self._panel(self.preset_list)
+        panel.pack(fill="x", pady=(14, 0))
+        content = tk.Frame(panel)
+        content.pack(pady=21)
+        self._reg(content, "surface")
+        label = tk.Label(content, text=message, font=(UI_FONT, 10), wraplength=420)
+        label.pack()
+        self._reg(label, "muted")
+        if not (mine and not self.local_presets):
+            self._icon_pill(content, "Clear filters", self._clear_search).pack(pady=(8, 0))
+
     def _preset_card(self, p):
-        C = self.C
-        outer = tk.Frame(self.preset_list, highlightthickness=1, bd=0)
-        outer.pack(fill="x", padx=18, pady=(12, 0))
-        self._reg(outer, "card")
-
-        head = tk.Frame(outer); head.pack(fill="x", padx=16, pady=(13, 0))
+        outer = self._panel(self.preset_list)
+        head = tk.Frame(outer)
+        head.pack(fill="x", padx=16, pady=(14, 0))
         self._reg(head, "surface")
-        name = tk.Label(head, text=p.get("name", "Untitled"),
-                        font=(UI_FONT, 11, "bold"), anchor="w")
-        name.pack(side="left"); self._reg(name, "title")
-
-        badge = tk.Label(head, text=p.get("category", "Community").upper(),
-                         font=(UI_FONT, 7, "bold"), padx=7, pady=2)
-        badge.pack(side="left", padx=(10, 0)); self._reg(badge, "chip")
-
-        self._icon_pill(head, "Preview", lambda q=p: self._preview_preset(q)).pack(side="right")
-        if p.get("source") == "community" and p.get("id"):
-            self._icon_pill(head, "Report",
-                            lambda q=p: self._report_preset(q)).pack(side="right", padx=(0, 6))
+        self._icon_pill(head, "Preview", lambda: self._preview_preset(p)).pack(side="right")
+        name = tk.Label(head, text=p.get("name", "Untitled"), font=(UI_FONT, 11, "bold"),
+                        anchor="w", justify="left", wraplength=270)
+        name.pack(side="left", fill="x", expand=True)
+        self._reg(name, "title")
 
         desc = tk.Label(outer, text=p.get("description", ""), font=(UI_FONT, 9),
-                        anchor="w", justify="left", wraplength=470)
-        desc.pack(fill="x", padx=16, pady=(6, 0)); self._reg(desc, "muted")
+                        anchor="w", justify="left", wraplength=350)
+        desc.pack(fill="x", padx=16, pady=(6, 0))
+        self._reg(desc, "muted")
 
-        meta = tk.Frame(outer); meta.pack(fill="x", padx=16, pady=(8, 13))
+        meta = tk.Frame(outer)
+        meta.pack(side="bottom", fill="x", padx=16, pady=(12, 14))
         self._reg(meta, "surface")
-        by = tk.Label(meta, text="by " + p.get("author", "unknown"), font=(UI_FONT, 8))
-        by.pack(side="left"); self._reg(by, "faint")
+        badge = tk.Label(meta, text=p.get("category", "Community"), padx=7, pady=2,
+                         font=(UI_FONT, 8, "bold"))
+        badge.pack(side="left")
+        self._reg(badge, "chip")
+        if p.get("source") == "community" and p.get("id"):
+            self._icon_pill(meta, "Report", lambda: self._report_preset(p)).pack(side="right")
+        byline = "Built-in" if p.get("source") == "builtin" else "by " + p.get("author", "unknown")
         installs = p.get("installs")
-        if isinstance(installs, int) and installs > 0:
-            n = tk.Label(meta, text=f"  ·  {installs:,} installs", font=(UI_FONT, 8))
-            n.pack(side="left"); self._reg(n, "faint")
-        tags = p.get("tags", [])
-        if tags:
-            t = tk.Label(meta, text="  ·  " + "  ".join(tags), font=(UI_FONT, 8))
-            t.pack(side="left"); self._reg(t, "faint")
-
+        if isinstance(installs, int):
+            byline += f"  ·  {installs:,} installs"
+        by = tk.Label(meta, text=byline, font=(UI_FONT, 9), wraplength=180, justify="left")
+        by.pack(side="left", padx=8)
+        self._reg(by, "faint")
         if p.get("risky"):
-            warn = tk.Frame(outer, highlightthickness=1, bd=0)
-            warn.pack(fill="x", padx=16, pady=(0, 13))
-            self._reg(warn, "warn_box")
-            ico = tk.Canvas(warn, width=16, height=16, highlightthickness=0, bd=0)
-            ico.pack(side="left", padx=(10, 8), pady=9)
-            ico.configure(bg=C["warn_bg"])
-            draw_icon(ico, "alert", 16, C["warn_fg"], stroke=2.0)
-            msg = tk.Label(warn, text=RISK_NOTE, font=(UI_FONT, 8), justify="left",
-                           anchor="w", wraplength=430)
-            msg.pack(side="left", pady=8, padx=(0, 10)); self._reg(msg, "warn_text")
+            msg = tk.Label(outer, text=RISK_NOTE, font=(UI_FONT, 9), justify="left",
+                           wraplength=320, padx=10, pady=8)
+            msg.pack(fill="x", padx=16, pady=(10, 0))
+            self._reg(msg, "warn_text")
+        return outer
 
     # ---- preview + apply -------------------------------------------------- #
     #: How each stored value should read in the preview, so the dialog says
     #: "Mouse button: Left -> Right" rather than showing raw variable names.
     FRIENDLY = {
         "mouse_enabled": "Auto clicker", "key_enabled": "Auto key presser",
+        "click_action": "Action", "dwell_secs": "Dwell time (s)", "dwell_px": "Dwell radius (px)",
+        "scroll_enabled": "Auto scroll", "scroll_dir": "Scroll direction",
+        "scroll_val": "Scroll interval", "scroll_unit": "Scroll interval unit",
+        "scroll_amount": "Scroll amount", "scroll_rand": "Scroll variation (ms)",
         "click_val": "Click interval", "click_unit": "Click interval unit",
         "click_rand": "Click randomize (ms)", "mouse_button": "Mouse button",
         "click_type": "Click type", "target_mode": "Click at",
@@ -214,69 +267,72 @@ class PresetsPage:
     def _preview_preset(self, preset):
         rows = self._diff_for(preset)
         C = self.C
-        win = tk.Toplevel(self.root)
-        win.title("Apply preset")
-        win.configure(bg=C["bg"])
+        win = tk.Toplevel(self.root, bg=C["bg"])
+        win.title("Preview preset")
         win.transient(self.root)
-        win.geometry("480x460")
-        win.grab_set()
+        width, height = 526, 448
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - width) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - height) // 2
+        win.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        win.minsize(500, 360)
+        win.bind("<Escape>", lambda event: win.destroy())
 
-        head = tk.Frame(win, bg=C["surface"], height=64); head.pack(fill="x")
-        head.pack_propagate(False)
-        tk.Label(head, text=preset.get("name", "Preset"), font=(UI_FONT, 13, "bold"),
-                 bg=C["surface"], fg=C["text"]).pack(anchor="w", padx=20, pady=(12, 0))
-        tk.Label(head, text="by " + preset.get("author", "unknown"), font=(UI_FONT, 8),
-                 bg=C["surface"], fg=C["faint"]).pack(anchor="w", padx=20)
+        def apply():
+            win.destroy()
+            self._apply_preset(rows, preset)
 
-        if preset.get("risky"):
-            wb = tk.Frame(win, bg=C["warn_bg"])
-            wb.pack(fill="x")
-            tk.Label(wb, text=RISK_NOTE, font=(UI_FONT, 8), bg=C["warn_bg"],
-                     fg=C["warn_fg"], wraplength=440, justify="left",
-                     anchor="w").pack(anchor="w", padx=16, pady=10)
-
-        mid = tk.Frame(win, bg=C["bg"]); mid.pack(fill="both", expand=True, padx=20, pady=14)
-        if not rows:
-            tk.Label(mid, text="Your current settings already match this preset.",
-                     font=(UI_FONT, 10), bg=C["bg"], fg=C["muted"]).pack(anchor="w")
-        else:
-            tk.Label(mid, text=f"This will change {len(rows)} setting"
-                              f"{'s' if len(rows) != 1 else ''}:",
-                     font=(UI_FONT, 9, "bold"), bg=C["bg"], fg=C["text"]).pack(anchor="w")
-            box = tk.Frame(mid, bg=C["surface"], highlightthickness=1,
-                           highlightbackground=C["border"])
-            box.pack(fill="both", expand=True, pady=(8, 0))
-            inner = tk.Frame(box, bg=C["surface"]); inner.pack(fill="both", expand=True,
-                                                              padx=14, pady=12)
-            for label, cur, new, _k, _v in rows[:14]:
-                r = tk.Frame(inner, bg=C["surface"]); r.pack(fill="x", pady=2)
-                tk.Label(r, text=label, font=(UI_FONT, 9), bg=C["surface"],
-                         fg=C["text"], anchor="w", width=22).pack(side="left")
-                tk.Label(r, text=cur, font=(UI_FONT, 9), bg=C["surface"],
-                         fg=C["faint"]).pack(side="left")
-                tk.Label(r, text="  →  ", font=(UI_FONT, 9), bg=C["surface"],
-                         fg=C["faint"]).pack(side="left")
-                tk.Label(r, text=new, font=(UI_FONT, 9, "bold"), bg=C["surface"],
-                         fg=C["accent"]).pack(side="left")
-            if len(rows) > 14:
-                tk.Label(inner, text=f"…and {len(rows) - 14} more", font=(UI_FONT, 8),
-                         bg=C["surface"], fg=C["faint"]).pack(anchor="w", pady=(6, 0))
-
-        note = tk.Label(win, text="Your hotkeys, theme and window settings are never changed.",
-                        font=(UI_FONT, 8), bg=C["bg"], fg=C["faint"])
-        note.pack(anchor="w", padx=20)
-
-        foot = tk.Frame(win, bg=C["surface"], height=64); foot.pack(fill="x", side="bottom")
-        foot.pack_propagate(False)
-        cancel = tk.Label(foot, text="Cancel", font=(UI_FONT, 10), bg=C["surface2"],
-                          fg=C["text"], padx=18, pady=8, cursor="hand2")
-        cancel.pack(side="right", padx=(0, 20), pady=14)
-        cancel.bind("<Button-1>", lambda _e: win.destroy())
+        foot = tk.Frame(win, bg=C["surface"])
+        foot.pack(fill="x", side="bottom")
         if rows:
-            ok = tk.Label(foot, text="Apply preset", font=(UI_FONT, 10, "bold"),
-                          bg=C["accent"], fg=C["accent_fg"], padx=18, pady=8, cursor="hand2")
-            ok.pack(side="right", padx=(0, 10), pady=14)
-            ok.bind("<Button-1>", lambda _e: (self._apply_preset(rows, preset), win.destroy()))
+            ok = ActionButton(foot, "Apply preset", apply, primary=True)
+            ok.refresh_theme(C)
+            ok.pack(side="right", padx=(8, 20), pady=12)
+        cancel = ActionButton(foot, "Cancel" if rows else "Close", win.destroy)
+        cancel.refresh_theme(C)
+        cancel.pack(side="right", padx=(0, 0 if rows else 20), pady=12)
+        win.grab_set()
+        cancel.focus_set()
+
+        body = self._make_scrollable(win)
+        body.configure(bg=C["bg"])
+        win.canvas.configure(bg=C["bg"])
+        for key, pixels in (("<Down>", 32), ("<Up>", -32),
+                            ("<Next>", 220), ("<Prior>", -220)):
+            win.bind(key, lambda e, dy=pixels: self._scroll_pixels(win.canvas, dy))
+
+        tk.Label(body, text=preset.get("name", "Preset"), font=(UI_FONT, 14, "bold"),
+                 bg=C["bg"], fg=C["text"], justify="left", wraplength=448).pack(
+                     anchor="w", padx=20, pady=(16, 2))
+        details = ["by " + preset.get("author", "unknown"), *preset.get("tags", [])]
+        tk.Label(body, text="  ·  ".join(details), font=(UI_FONT, 9), justify="left",
+                 bg=C["bg"], fg=C["faint"], wraplength=448).pack(anchor="w", padx=20)
+        if preset.get("risky"):
+            tk.Label(body, text=RISK_NOTE, font=(UI_FONT, 9), bg=C["warn_bg"],
+                     fg=C["warn_fg"], wraplength=416, justify="left", padx=10, pady=10).pack(
+                         fill="x", padx=20, pady=(12, 0))
+
+        if not rows:
+            tk.Label(body, text="Your current settings already match this preset.",
+                     font=(UI_FONT, 10), bg=C["bg"], fg=C["muted"]).pack(
+                         anchor="w", padx=20, pady=24)
+            return
+
+        table = tk.Frame(body, bg=C["surface"])
+        table.pack(fill="x", padx=20, pady=(16, 8))
+        for col, (label, weight) in enumerate((("Setting", 4), ("Current", 3), ("New", 3))):
+            table.columnconfigure(col, weight=weight, uniform="changes")
+            tk.Label(table, text=label, font=(UI_FONT, 9, "bold"), anchor="w",
+                     bg=C["surface2"], fg=C["muted"], padx=12, pady=8).grid(
+                         row=0, column=col, sticky="nsew")
+        for index, (label, current, new, _, _) in enumerate(rows, 1):
+            for col, value in enumerate((label, current, new)):
+                color = ("text", "muted", "selected")[col]
+                tk.Label(table, text=value, font=(UI_FONT, 9), bg=C["surface"],
+                         fg=C[color], justify="left", wraplength=146 if col == 0 else 104,
+                         anchor="w", padx=12, pady=7).grid(row=index, column=col, sticky="nsew")
+        tk.Label(body, text="Your hotkeys, theme and window settings stay the same.",
+                 font=(UI_FONT, 9), wraplength=436, bg=C["bg"], fg=C["faint"]).pack(
+                     anchor="w", padx=20, pady=(4, 16))
 
     def _apply_preset(self, rows, preset):
         for _label, _cur, _new, key, value in rows:
@@ -314,7 +370,7 @@ class PresetsPage:
             ok, error = cloud.report_preset(preset.get("id", ""), reason="in-app report")
             message = ("Reported. Thank you." if ok
                        else f"Could not send the report ({error}).")
-            self.root.after(0, lambda: self.preset_status.configure(text=message))
+            self.root.after(0, lambda: self._library_message(message))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -327,7 +383,14 @@ class PresetsPage:
         convenience, so none of these being available should ever stop someone
         using the app.
         """
-        self.preset_status.configure(text="Loading community presets…")
+        if self._loading_presets:
+            return
+        self._loading_presets = True
+        self._library_error = False
+        self._library_sort = self.vars["preset_sort"].get()
+        self._library_message("Loading community presets…")
+        if not self.preset_tiles:
+            self._render_presets()
         sort = "installs" if self.vars["preset_sort"].get() == "Popular" else "new"
 
         def work():
@@ -347,20 +410,26 @@ class PresetsPage:
         threading.Thread(target=work, daemon=True).start()
 
     def _community_done(self, items, error, source, age=None):
+        self._loading_presets = False
+        if self._library_sort != self.vars["preset_sort"].get():
+            self._browse_community()
+            return
+        self.browse_btn.set_text("Refresh community")
         if source == "cache":
             hours = int((age or 0) // 3600)
             when = "just now" if hours < 1 else f"about {hours}h ago"
-            self.preset_status.configure(
-                text=f"Offline. Showing {len(items)} presets saved {when}.")
+            self._library_message(
+                f"Offline. Showing {len(items)} presets saved {when}.")
         elif error:
-            self.preset_status.configure(
-                text=f"Could not reach the library ({error}). "
-                     "Built-in presets still work.")
+            self._library_error = True
+            self.browse_btn.set_text("Retry community")
+            self._library_message(f"Could not reach the library ({error}). Saved presets still work.")
+            if not self.preset_tiles:
+                self._render_presets()
             return
         else:
-            self.preset_status.configure(
-                text=f"Loaded {len(items)} community preset"
-                     f"{'s' if len(items) != 1 else ''}.")
+            suffix = "" if len(items) == 1 else "s"
+            self._library_message(f"Loaded {len(items)} community preset{suffix}.")
         self.community_presets = items
         self._render_presets()
 
@@ -372,8 +441,7 @@ class PresetsPage:
             return
         try:
             export_preset(path, self.vars, name=None)
-            self.preset_status.configure(text="Saved. Share it, or open a PR to add it "
-                                              "to the community library.")
+            self._library_message("Preset saved to file.")
         except OSError as e:
             messagebox.showerror("Preset", f"Could not save:\n{e}")
 
@@ -395,5 +463,5 @@ class PresetsPage:
         save_local_preset(preset)
         self.local_presets = load_local_presets()
         self.vars["preset_filter"].set("Mine")
-        self._render_presets()
-        self.preset_status.configure(text=f"Imported “{preset['name']}”.")
+        self.vars["preset_search"].set("")
+        self._library_message(f"Imported “{preset['name']}”.")

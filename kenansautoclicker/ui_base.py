@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .theme import THEMES, TOUCHPAD_SPEED, UI_FONT
-from .widgets import Disclosure, IconButton, Segmented, Toggle
+from .widgets import ActionButton, Disclosure, IconButton, Panel, Segmented, StaticIcon, Toggle
 
 
 class UIBase:
@@ -21,9 +21,17 @@ class UIBase:
                            style="App.Vertical.TScrollbar")
         inner = tk.Frame(canvas); self._reg(inner, "bg")
         win = canvas.create_window((0, 0), window=inner, anchor="nw")
-        canvas.configure(yscrollcommand=sb.set)
+
+        def scroll_bounds(first, last):
+            sb.set(first, last)
+            if float(first) <= 0 and float(last) >= 1:
+                sb.place_forget()
+            else:
+                sb.place(relx=1, y=0, anchor="ne", relheight=1, width=9)
+
+        canvas.configure(yscrollcommand=scroll_bounds)
         canvas.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
+
         inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: canvas.itemconfig(win, width=e.width))
         parent.canvas = canvas          # show_page() routes the wheel to this
@@ -56,11 +64,13 @@ class UIBase:
         bind_all is global, so there is one handler routed via active_canvas
         rather than one binding per page (a second page would replace the first).
         """
-        def canvas_now():
-            return getattr(self, "active_canvas", None)
+        def canvas_now(event):
+            if isinstance(event.widget, tk.Misc):
+                return getattr(event.widget.winfo_toplevel(), "canvas", self.active_canvas)
+            return self.active_canvas
 
         def wheel(event):
-            canvas = canvas_now()
+            canvas = canvas_now(event)
             if canvas is None:
                 return
             num = getattr(event, "num", 0)
@@ -76,10 +86,10 @@ class UIBase:
             step = int(step)
             if step == 0:               # never let rounding swallow a scroll
                 step = -1 if (delta or -num) > 0 else 1
-            canvas.yview_scroll(step, "units")
+            self._scroll_pixels(canvas, step * 22)
 
         def touchpad(event):
-            canvas = canvas_now()
+            canvas = canvas_now(event)
             if canvas is None:
                 return
             # Tk packs both axes into one int; its own helper unpacks them.
@@ -93,51 +103,102 @@ class UIBase:
 
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.root.bind_all(seq, wheel)
+        self.root.bind_all("<FocusIn>", self._reveal_focus, add="+")
         try:
             self.root.bind_all("<TouchpadScroll>", touchpad)
         except tk.TclError:
             pass                         # older Tk: wheel bindings cover it
 
 
+    def _reveal_focus(self, event):
+        """Keep tabbed-to controls in view, including expanded options."""
+        canvas = self.active_canvas
+        widget = event.widget
+        if canvas is None or not str(widget).startswith(str(canvas) + "."):
+            return
+        top = widget.winfo_rooty() - canvas.winfo_rooty()
+        bottom = top + widget.winfo_height() - canvas.winfo_height()
+        if top < 0 or bottom > 0:
+            self._scroll_pixels(canvas, top - 8 if top < 0 else bottom + 8)
+
     # ---- layout primitives --------------------------------------------- #
-    def _card(self, parent, title, toggle_var=None):
-        """A padded surface block with an optional switch in its header."""
-        outer = tk.Frame(parent, highlightthickness=1, bd=0)
-        outer.pack(fill="x", padx=18, pady=(14, 0))
-        self._reg(outer, "card")
+    def _panel(self, parent, enabled=None, **kwargs):
+        panel = Panel(parent, enabled, **kwargs)
+        self._custom.add(panel)
+        return panel
 
-        head = tk.Frame(outer); head.pack(fill="x", padx=18, pady=(15, 0))
+    def _card(self, parent, title, toggle_var=None, *, icon=None, tint="accent"):
+        """Home arranges its panels in a grid. Other pages stack them."""
+        outer = self._panel(parent, toggle_var)
+        if toggle_var is None:
+            outer.pack(fill="x", padx=21, pady=(16, 0))
+        else:
+            self.home_cards.append(outer)
+
+        head = tk.Frame(outer)
+        head.pack(fill="x", padx=20, pady=(18, 0))
         self._reg(head, "surface")
-        lbl = tk.Label(head, text=title, font=(UI_FONT, 11, "bold"), anchor="w")
-        lbl.pack(side="left"); self._reg(lbl, "title")
+        if icon:
+            glyph = StaticIcon(head, icon, 20, tint, tile=True)
+            glyph.pack(side="left", padx=(0, 11))
+            self._custom.add(glyph)
+        lbl = tk.Label(head, text=title, font=(UI_FONT, 12, "bold"), anchor="w")
+        lbl.pack(side="left")
+        self._reg(lbl, "title")
         if toggle_var is not None:
-            t = Toggle(head, toggle_var)
-            t.pack(side="right"); self._custom.append(t)
+            self._toggle(head, toggle_var).pack(side="right")
 
-        body = tk.Frame(outer); body.pack(fill="x", padx=18, pady=(12, 16))
+        body = tk.Frame(outer)
+        body.pack(fill="both", expand=True, padx=20, pady=(12, 14))
         self._reg(body, "surface")
         return body
 
     def _row(self, parent, label, hint=None):
         """One setting line: label (+optional hint) on the left, controls right."""
-        r = tk.Frame(parent); r.pack(fill="x", pady=5)
+        r = tk.Frame(parent)
+        r.pack(fill="x", pady=5, expand=True)
         self._reg(r, "surface")
-        lf = tk.Frame(r); lf.pack(side="left", anchor="w")
-        self._reg(lf, "surface")
-        l = tk.Label(lf, text=label, font=(UI_FONT, 10), anchor="w")
-        l.pack(anchor="w"); self._reg(l, "label")
-        if hint:
-            h = tk.Label(lf, text=hint, font=(UI_FONT, 8), anchor="w")
-            h.pack(anchor="w"); self._reg(h, "faint")
-        ctrl = tk.Frame(r); ctrl.pack(side="right", anchor="e")
+        ctrl = tk.Frame(r)
         self._reg(ctrl, "surface")
+        lf = tk.Frame(r)
+        self._reg(lf, "surface")
+        label_widget = tk.Label(lf, text=label, font=(UI_FONT, 10), anchor="w")
+        label_widget.pack(anchor="w")
+        self._reg(label_widget, "label")
+        if hint:
+            help_text = tk.Label(lf, text=hint, font=(UI_FONT, 9), anchor="w",
+                                 justify="left", wraplength=180)
+            help_text.pack(anchor="w")
+            self._reg(help_text, "faint")
+
+        def arrange(event):
+            available = event.width - ctrl.winfo_reqwidth() - 8
+            stacked = available < label_widget.winfo_reqwidth()
+            if hint:
+                wrap = max(40, (event.width if stacked else available) - 4)
+                if int(help_text.cget("wraplength")) != wrap:
+                    help_text.configure(wraplength=wrap)
+            if (ctrl.pack_info()["side"] == "top") == stacked:
+                return
+            ctrl.pack_forget()
+            lf.pack_forget()
+            if stacked:
+                lf.pack(fill="x")
+                ctrl.pack(anchor="e", pady=(4, 0))
+            else:
+                ctrl.pack(side="right")
+                lf.pack(side="left", fill="x", expand=True)
+
+        ctrl.pack(side="right")
+        lf.pack(side="left", fill="x", expand=True)
+        r.bind("<Configure>", arrange)
         ctrl.row = r          # so callers can re-pack the whole line
         return ctrl
 
     def _right_stack(self, ctrl, widgets):
         """Pack widgets right-aligned, so trailing controls line up across rows."""
         for w in reversed(widgets):
-            w.pack(side="right", padx=(4, 0))
+            w.pack(side="right", padx=(6, 0))
 
     def _sep(self, parent):
         s = tk.Frame(parent, height=1); s.pack(fill="x", pady=9)
@@ -153,21 +214,31 @@ class UIBase:
         d = Disclosure(parent, text, var)
         d.pack(fill="x", pady=(4, 0))
         d.sync()
-        self._custom.append(d)
+        self._custom.add(d)
         return d.body
 
 
     # ---- control factories --------------------------------------------- #
     def _toggle(self, parent, var, command=None):
-        t = Toggle(parent, var, command); self._custom.append(t); return t
+        toggle = Toggle(parent, var, command)
+        self._custom.add(toggle)
+        return toggle
 
     def _seg(self, parent, var, options, command=None):
-        s = Segmented(parent, var, options, command); self._custom.append(s); return s
+        picker = Segmented(parent, var, options, command)
+        self._custom.add(picker)
+        return picker
 
     def _entry(self, parent, var, width):
-        e = tk.Entry(parent, textvariable=var, width=width, relief="flat", justify="center",
-                     font=(UI_FONT, 10), highlightthickness=1, bd=6)
-        self._reg(e, "field"); return e
+        panel = self._panel(parent, fill="field", radius=8)
+        e = tk.Entry(panel, textvariable=var, width=width, relief="flat", justify="center",
+                     font=(UI_FONT, 10), highlightthickness=0, bd=0)
+        e.pack(padx=9, pady=7, fill="x", expand=True)
+        e.bind("<FocusIn>", panel.focus_changed)
+        e.bind("<FocusOut>", panel.focus_changed)
+        panel.bind("<Button-1>", lambda event: e.focus_set())
+        self._reg(e, "field")
+        return panel
 
     def _unit(self, parent, var):
         return self._seg(parent, var, ["ms", "sec", "min"])
@@ -180,69 +251,60 @@ class UIBase:
         l = tk.Label(parent, text="±", font=(UI_FONT, 10))
         self._reg(l, "muted"); return l
 
-    def _icon_pill(self, parent, text, command):
-        b = tk.Label(parent, text=text, font=(UI_FONT, 9), cursor="hand2", padx=12, pady=5)
-        b.bind("<Button-1>", lambda _e: command())
-        self._reg(b, "soft"); return b
-
+    def _icon_pill(self, parent, text, command, *, record=False):
+        button = ActionButton(parent, text, command, record=record)
+        self._custom.add(button)
+        return button
 
     # ---- theming -------------------------------------------------------- #
     def _reg(self, widget, role):
-        self._themed.append((widget, role))
+        self._themed[widget] = role
+
+    def _forget_widget(self, event):
+        # Rebuilding search results or closing a preview destroys Tk widgets
+        # before Python necessarily releases its last reference to them.
+        self._themed.pop(event.widget, None)
+        self._custom.discard(event.widget)
 
     def apply_theme(self):
         C = self.C
         self.root.configure(bg=C["bg"])
-        for w, role in self._themed:
-            try:
-                self._apply_role(w, role, C)
-            except tk.TclError:
-                pass
+        roles = self._roles(C)
+        for w, role in self._themed.items():
+            w.configure(**roles[role])
         for w in self._custom:
-            try:
-                if isinstance(w, IconButton):
-                    w.refresh_theme(C, is_dark=(self.theme_name == "dark"))
-                else:
-                    w.refresh_theme(C)
-            except tk.TclError:
-                pass
+            if isinstance(w, IconButton):
+                w.refresh_theme(C, is_dark=self.theme_name == "dark")
+            else:
+                w.refresh_theme(C)
         # a flat, arrow-less scrollbar that blends into the page
         self.style.configure("App.Vertical.TScrollbar", troughcolor=C["bg"],
                              background=C["track"], bordercolor=C["bg"],
                              darkcolor=C["track"], lightcolor=C["track"],
-                             relief="flat", borderwidth=0, arrowsize=0, width=8)
+                             relief="flat", borderwidth=0, arrowsize=8, width=8)
         self.style.map("App.Vertical.TScrollbar",
                        background=[("active", C["faint"]), ("!active", C["track"])])
         self._refresh_running_ui()
 
-    def _apply_role(self, w, role, C):
-        roles = {
+    @staticmethod
+    def _roles(C):
+        return {
             "bg": dict(bg=C["bg"]),
             "surface": dict(bg=C["surface"]),
             "border_fill": dict(bg=C["border"]),
-            "card": dict(bg=C["surface"], highlightbackground=C["border"],
-                         highlightcolor=C["border"]),
             "title": dict(bg=C["surface"], fg=C["text"]),
             "label": dict(bg=C["surface"], fg=C["text"]),
             "muted": dict(bg=C["surface"], fg=C["muted"]),
             "faint": dict(bg=C["surface"], fg=C["faint"]),
+            "field_bg": dict(bg=C["field"]),
             "field": dict(bg=C["field"], fg=C["text"], insertbackground=C["text"],
                           highlightbackground=C["border"], highlightcolor=C["accent"],
                           disabledbackground=C["surface2"]),
-            "chip": dict(bg=C["accent_soft"], fg=C["accent"]),
-            "icon": dict(bg=C["surface"], fg=C["muted"]),
-            "soft": dict(bg=C["surface2"], fg=C["text"]),
-            "primary": dict(bg=C["accent"], fg=C["accent_fg"]),
-            "search": dict(bg=C["search_bg"], highlightbackground=C["border"],
-                           highlightcolor=C["accent"]),
-            "search_entry": dict(bg=C["search_bg"], fg=C["text"],
-                                 insertbackground=C["text"]),
+            "chip": dict(bg=C["accent_soft"], fg=C["selected"]),
             "warn_box": dict(bg=C["warn_bg"], highlightbackground=C["warn_border"],
                              highlightcolor=C["warn_border"]),
             "warn_text": dict(bg=C["warn_bg"], fg=C["warn_fg"]),
         }
-        if role in roles:
-            w.configure(**roles[role])
 
     def toggle_theme(self):
         self.theme_name = "light" if self.theme_name == "dark" else "dark"
